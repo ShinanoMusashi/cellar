@@ -7,6 +7,9 @@ Package.resolved
 # Runtime game prefixes (fake C: drives — never commit)
 prefixes/
 
+# Local rollback snapshots (APFS clones of working prefixes)
+backups/
+
 # Fetched backend binaries (licensing: never commit)
 backends/d3dmetal/*
 !backends/d3dmetal/README.md

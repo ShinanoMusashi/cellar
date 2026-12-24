@@ -55,6 +55,16 @@ public struct DXVKBackend: GraphicsBackend {
             let u = URL(fileURLWithPath: p)
             if valid(u) { return u }
         }
+        // Repo-managed DXVK builds (backends/dxvk/dist/<ver>/x64,x32), newest wins.
+        let dist = URL(fileURLWithPath: fm.currentDirectoryPath)
+            .appendingPathComponent("backends/dxvk/dist")
+        if let subs = try? fm.contentsOfDirectory(at: dist, includingPropertiesForKeys: nil) {
+            if let newest = subs.filter({ valid($0) })
+                .sorted(by: { $0.lastPathComponent > $1.lastPathComponent }).first {
+                return newest
+            }
+        }
+        // Fallback: Whisky's (older) bundled DXVK.
         let whisky = fm.homeDirectoryForCurrentUser.appendingPathComponent(
             "Library/Application Support/com.isaacmarovitz.Whisky/Libraries/DXVK")
         if valid(whisky) { return whisky }
@@ -110,8 +120,11 @@ public struct DXVKBackend: GraphicsBackend {
     public func wineDLLOverrides() -> String { Self.dlls.joined(separator: ",") + "=n" }
 
     public func env() -> [String: String] {
-        // MoltenVK ships inside Whisky's Wine; winevulkan finds it. Extra knobs optional.
-        [:]
+        // MoltenVK ships inside Whisky's Wine; winevulkan finds it.
+        // On-screen HUD so performance is visible without external tooling.
+        // (DXVK auto-persists its shader state cache next to the game exe, so
+        // first-run compile stutter disappears on subsequent launches.)
+        ["DXVK_HUD": "fps,version,gpuload,api"]
     }
 }
 

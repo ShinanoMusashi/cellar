@@ -43,3 +43,29 @@ DXVK DLLs vs `=b` builtin D3DMetal).
 - Harden prefix path handling (done: `cellar run` now sets the child working
   directory to the game folder; prefixes still default to `./prefixes`,
   overridable with `$CELLAR_PREFIXES`).
+
+## Session 2 — performance + open-chain attempt
+
+**Stutter fix (shipped).** User reported D3DMetal ran but stuttered (video + audio).
+Root causes + fixes:
+- **msync was off.** Now `WINEMSYNC=1` by default in `WineRuntime` (this Wine
+  supports it; confirmed `msync: up and running` at launch). Mach-semaphore sync,
+  kills micro-stutter. Override with `WINEMSYNC=0`.
+- **Shader-compile stutter** is first-run only — DXVK and the engine persist a
+  shader cache next to the game, so subsequent launches are smoother.
+- DXVK backend now shows an on-screen HUD (`DXVK_HUD=fps,...`) for at-a-glance perf.
+
+**Open-chain (DXVK) — diagnosed to a version-matching wall, not yet closed.**
+Walked it step by step on the x86_64 Rosetta (Whisky) Wine:
+1. old DXVK 1.10.3 → `PIPELINE_STATISTICS` query-pool crash
+2. upgraded to **DXVK 3.1** (metalsharp fork, `backends/dxvk/fetch.sh`) → fixes the
+   crash, but requires **Vulkan 1.3** (Whisky's bundled MoltenVK is 1.2.11)
+3. injected **MoltenVK 3.1.1** (Vulkan 1.4, universal) non-invasively via
+   `DYLD_LIBRARY_PATH` + `VK_ICD_FILENAMES` → Vulkan 1.3 satisfied
+4. DXVK 3.1 then wants `VK_KHR_load_store_op_none`, which this MoltenVK doesn't
+   expose → still fails to init
+- **Conclusion:** metalsharp's DXVK 3.1 is tuned for their **arm64/ARM64X Wine**;
+  it doesn't line up with the x86_64 Rosetta Wine (DXVK version ↔ MoltenVK
+  extensions ↔ Wine arch must all match). Decision: pursue the open chain on an
+  **arm64/FEX Wine** (the stack that DXVK targets, and closest to the user's Asahi
+  setup). Snapshot `working-d3dmetal-msync` + `docs/RESTORE.md` taken first.

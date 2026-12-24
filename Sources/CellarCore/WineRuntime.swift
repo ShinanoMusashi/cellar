@@ -33,6 +33,9 @@ public struct WineRuntime {
         e["WINEPREFIX"] = prefix.root.path
         e["PATH"] = binDir.path + ":" + (e["PATH"] ?? "/usr/bin:/bin")
         e["WINEDEBUG"] = e["WINEDEBUG"] ?? "-all"
+        // msync = Mach-semaphore synchronization; big win vs the default on macOS,
+        // kills micro-stutter. This Wine supports it (override with WINEMSYNC=0).
+        e["WINEMSYNC"] = e["WINEMSYNC"] ?? "1"
         // Suppress Mono/Gecko install dialogs for a clean, non-interactive boot.
         e["WINEDLLOVERRIDES"] = e["WINEDLLOVERRIDES"] ?? "mscoree,mshtml="
         for (k, v) in extra { e[k] = v }
