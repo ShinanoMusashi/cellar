@@ -9,8 +9,12 @@ Inspired by how Proton/GE-Proton run on arm64 **Fedora Asahi Linux** (FEX-Emu +
 Wine + DXVK + Mesa Vulkan). See [`docs/ASAHI-NOTES.md`](docs/ASAHI-NOTES.md) for
 how that stack maps onto macOS.
 
-> Status: **Phase 0 — scaffolding.** Nothing runs games yet. See
-> [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> Status: **PoC M0–M3 green** on M1 Max / macOS 26.7.3. Unigine Valley (DX11)
+> renders on the Apple GPU via D3DMetal; the open DXVK→MoltenVK chain reaches the
+> GPU too but hits a MoltenVK query-pool gap — and flipping the *same* prefix
+> between backends (no reinstall) is one command. See
+> [`docs/RESULTS.md`](docs/RESULTS.md) and [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> Next: M4 (a real Steam title).
 
 ## Docs
 - [Architecture](docs/ARCHITECTURE.md) — the layer model and the pluggable-backend design
