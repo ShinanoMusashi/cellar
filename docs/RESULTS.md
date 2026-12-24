@@ -69,3 +69,44 @@ Walked it step by step on the x86_64 Rosetta (Whisky) Wine:
   extensions ↔ Wine arch must all match). Decision: pursue the open chain on an
   **arm64/FEX Wine** (the stack that DXVK targets, and closest to the user's Asahi
   setup). Snapshot `working-d3dmetal-msync` + `docs/RESTORE.md` taken first.
+
+## Session 3 — open chain fixed + the 64-bit finding
+
+**arm64/FEX needs macOS 27.** All native-arm64-Wine+FEX stacks (MetalSharp-Wine
+arm64, iagodpassos/wine-macos-arm64, Broyojo/hadron) require macOS 27 for Apple's
+cross-architecture framework. This machine is 26.7.3 → not runnable. So we took
+the **x86_64 MetalSharp Wine 12** (macOS 15+, still Rosetta but a matched modern
+graphics stack): one app, graphics chosen by `GRAPHICS_BACKEND=dxvk|vkd3d|mullion|d3dmetal`.
+
+**Open chain fixed.** On MetalSharp Wine 12 the DXVK path renders: DXVK **v3.2.1**
++ its matched MoltenVK (Vulkan 1.3, `VK_KHR_load_store_op_none` present) → no more
+query-pool / Vulkan-1.3 / extension failures. GravityMark renders *correctly*.
+
+**The 64-bit finding (the headline).** Performance on macOS 26 is bound by Rosetta
+translating the game's x86 CPU code — and **32-bit (WoW64) is pathologically slow**:
+
+| Test | bits | backend | FPS | GPU | frame interval |
+|------|------|---------|-----|-----|----------------|
+| Unigine Valley | 32 | mullion | ~10 | 3.5ms | 101ms (GPU idle ~97% → CPU wall) |
+| Unigine Valley | 32 | dxvk | ~1 | — | — |
+| GravityMark (200k asteroids) | **64** | mullion | **~79** | 5.7ms | 12.7ms (healthy) |
+| GravityMark (200k asteroids) | **64** | dxvk | **~35** | 23.8ms | 28.3ms (GPU-bound, correct) |
+
+Same machine, far heavier 64-bit scene → many times the fps. **On macOS 26, pick
+64-bit games; 32-bit is crippled by WoW64+Rosetta.** The real CPU uplift is
+arm64/FEX (macOS 27).
+
+**Backend correctness matrix (64-bit GravityMark — an extreme 200k-draw-call scene):**
+| backend | render | fps | note |
+|---------|--------|-----|------|
+| mullion (DXMT, DX→Metal) | ❌ black/no textures | ~79 | fast, correctness gap here |
+| d3dmetal (Apple, DX→Metal) | ❌ GPU hang | — | *fine on normal games (rendered Valley correctly)*; this scene too extreme |
+| dxvk (DX→Vulkan→Metal) | ✅ correct | ~35 | GPU-bound; minor shadow blinking |
+- This *is* the pluggable-backend thesis: one command swaps backends; DXVK is the
+  correctness floor, Mullion/D3DMetal trade for speed. Per-game you pick the winner.
+
+**Integrated into cellar.** `WineRuntime` now has two kinds — `whisky` (wine64 +
+DLL-copy backends) and `metalsharp` (wine 12 + `GRAPHICS_BACKEND`). Each prefix
+records its `runtime` in config; `cellar create --runtime`, `cellar backend`
+(dxvk|vkd3d|mullion|d3dmetal on MetalSharp), `cellar run`, and `cellar doctor`
+are all runtime-aware. The MetalSharp app lives in `./runtimes` (gitignored).

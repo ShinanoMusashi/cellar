@@ -9,12 +9,13 @@ Inspired by how Proton/GE-Proton run on arm64 **Fedora Asahi Linux** (FEX-Emu +
 Wine + DXVK + Mesa Vulkan). See [`docs/ASAHI-NOTES.md`](docs/ASAHI-NOTES.md) for
 how that stack maps onto macOS.
 
-> Status: **PoC M0–M3 green** on M1 Max / macOS 26.7.3. Unigine Valley (DX11)
-> renders on the Apple GPU via D3DMetal; the open DXVK→MoltenVK chain reaches the
-> GPU too but hits a MoltenVK query-pool gap — and flipping the *same* prefix
-> between backends (no reinstall) is one command. See
-> [`docs/RESULTS.md`](docs/RESULTS.md) and [`docs/ROADMAP.md`](docs/ROADMAP.md).
-> Next: M4 (a real Steam title).
+> Status: **PoC M0–M3 green** on M1 Max / macOS 26.7.3. Two Wine runtimes:
+> **Whisky GPTK** (wine 7.7; D3DMetal/DXVK via DLL copy) and **MetalSharp Wine 12**
+> (`GRAPHICS_BACKEND=dxvk|vkd3d|mullion|d3dmetal`). The **open chain now renders
+> correctly** (DXVK 3.2.1 → MoltenVK → Metal). Key finding: on macOS 26 perf is
+> Rosetta-CPU-bound and **64-bit games run many times faster than 32-bit** (e.g.
+> GravityMark 64-bit ~35–79 fps vs 32-bit Valley ~1–10 fps). Native arm64/FEX
+> (no Rosetta) needs macOS 27. See [`docs/RESULTS.md`](docs/RESULTS.md). Next: M4.
 
 ## Docs
 - [Architecture](docs/ARCHITECTURE.md) — the layer model and the pluggable-backend design

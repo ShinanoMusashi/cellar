@@ -1,30 +1,80 @@
 import Foundation
 
-/// A usable Wine installation (bin/wine64 + wineserver + libs).
-/// For the PoC we reuse Whisky's bundled GPTK Wine; later Cellar can manage its
-/// own runtime. Discovery order: $CELLAR_WINE_ROOT, then Whisky's bundle.
+/// Which Wine stack a prefix uses.
+/// - whisky: Whisky's bundled GPTK Wine (x86_64 `wine64`); graphics via DLL copy
+///   (DXVK) or builtin (D3DMetal). Older (wine 7.7) but always present.
+/// - metalsharp: MetalSharp Wine 12 app (x86_64 `wine`); graphics via the
+///   `GRAPHICS_BACKEND` env (dxvk/vkd3d/mullion/d3dmetal), no DLL management.
+///   Newer, matched graphics stack — the open chain actually renders on it.
+public enum WineKind: String, Codable {
+    case whisky
+    case metalsharp
+}
+
+/// A usable Wine installation. Discovery order: $CELLAR_WINE_ROOT, then a
+/// MetalSharp runtime under ./runtimes, then Whisky's bundle.
 public struct WineRuntime {
-    public let root: URL
-    public init(root: URL) { self.root = root }
+    public let root: URL      // whisky: the Wine dir; metalsharp: the .app/Contents dir
+    public let kind: WineKind
+    public init(root: URL, kind: WineKind) { self.root = root; self.kind = kind }
 
     public var binDir: URL { root.appendingPathComponent("bin") }
-    public var wine64: URL { binDir.appendingPathComponent("wine64") }
+    public var wineBin: URL {
+        binDir.appendingPathComponent(kind == .metalsharp ? "wine" : "wine64")
+    }
+    public var wineserver: URL { binDir.appendingPathComponent("wineserver") }
     public var d3dMetalFramework: URL {
         root.appendingPathComponent("lib/external/D3DMetal.framework")
     }
 
-    public static func discover() -> WineRuntime? {
+    /// Graphics backends this runtime can select.
+    public var backends: [String] {
+        kind == .metalsharp ? ["dxvk", "vkd3d", "mullion", "d3dmetal"] : ["dxvk", "d3dmetal"]
+    }
+
+    private static func fromRoot(_ root: URL) -> WineRuntime? {
         let fm = FileManager.default
-        if let p = ProcessInfo.processInfo.environment["CELLAR_WINE_ROOT"] {
-            let r = WineRuntime(root: URL(fileURLWithPath: p))
-            if fm.isExecutableFile(atPath: r.wine64.path) { return r }
+        if fm.isExecutableFile(atPath: root.appendingPathComponent("bin/wine64").path) {
+            return WineRuntime(root: root, kind: .whisky)
         }
-        let home = fm.homeDirectoryForCurrentUser
-        let whisky = home.appendingPathComponent(
-            "Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine")
-        let r = WineRuntime(root: whisky)
-        if fm.isExecutableFile(atPath: r.wine64.path) { return r }
+        if fm.isExecutableFile(atPath: root.appendingPathComponent("bin/wine").path) {
+            return WineRuntime(root: root, kind: .metalsharp)
+        }
         return nil
+    }
+
+    /// A MetalSharp runtime under ./runtimes/*.app/Contents, if present.
+    public static func metalsharp() -> WineRuntime? {
+        let fm = FileManager.default
+        let base = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("runtimes")
+        guard let apps = try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil) else { return nil }
+        for app in apps where app.pathExtension == "app" {
+            let contents = app.appendingPathComponent("Contents")
+            if fm.isExecutableFile(atPath: contents.appendingPathComponent("bin/wine").path) {
+                return WineRuntime(root: contents, kind: .metalsharp)
+            }
+        }
+        return nil
+    }
+
+    /// Whisky's bundled GPTK Wine, if present.
+    public static func whisky() -> WineRuntime? {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+            "Library/Application Support/com.isaacmarovitz.Whisky/Libraries/Wine")
+        return fromRoot(dir)
+    }
+
+    /// Find a runtime. If `kind` is given, return that specific one; otherwise
+    /// prefer MetalSharp (newer) then fall back to Whisky.
+    public static func discover(kind: WineKind? = nil) -> WineRuntime? {
+        if let p = ProcessInfo.processInfo.environment["CELLAR_WINE_ROOT"] {
+            if let r = fromRoot(URL(fileURLWithPath: p)), kind == nil || r.kind == kind { return r }
+        }
+        switch kind {
+        case .whisky:     return whisky()
+        case .metalsharp: return metalsharp()
+        case nil:         return metalsharp() ?? whisky()
+        }
     }
 
     /// Base environment for running wine against a prefix.
@@ -34,7 +84,7 @@ public struct WineRuntime {
         e["PATH"] = binDir.path + ":" + (e["PATH"] ?? "/usr/bin:/bin")
         e["WINEDEBUG"] = e["WINEDEBUG"] ?? "-all"
         // msync = Mach-semaphore synchronization; big win vs the default on macOS,
-        // kills micro-stutter. This Wine supports it (override with WINEMSYNC=0).
+        // kills micro-stutter. Both runtimes support it (override with WINEMSYNC=0).
         e["WINEMSYNC"] = e["WINEMSYNC"] ?? "1"
         // Suppress Mono/Gecko install dialogs for a clean, non-interactive boot.
         e["WINEDLLOVERRIDES"] = e["WINEDLLOVERRIDES"] ?? "mscoree,mshtml="
@@ -42,15 +92,14 @@ public struct WineRuntime {
         return e
     }
 
-    /// Run wine64 with args against a prefix, inheriting stdio. Returns exit code.
-    /// `workingDirectory` sets the child's cwd — important for games that use
-    /// paths relative to their own folder (e.g. Valley's `-data_path ../`).
+    /// Run wine with args against a prefix. `workingDirectory` sets the child cwd
+    /// (needed for games that use paths relative to their own folder).
     @discardableResult
     public func run(_ args: [String], prefix: Prefix,
                     extra: [String: String] = [:],
                     workingDirectory: URL? = nil) throws -> Int32 {
         let p = Process()
-        p.executableURL = wine64
+        p.executableURL = wineBin
         p.arguments = args
         p.environment = environment(for: prefix, extra: extra)
         if let wd = workingDirectory { p.currentDirectoryURL = wd }
@@ -59,10 +108,10 @@ public struct WineRuntime {
         return p.terminationStatus
     }
 
-    /// `wine64 --version`, captured. nil if it can't run.
+    /// `wine --version`, captured. nil if it can't run.
     public func versionString() -> String? {
         let p = Process()
-        p.executableURL = wine64
+        p.executableURL = wineBin
         p.arguments = ["--version"]
         var e = ProcessInfo.processInfo.environment
         e["WINEDEBUG"] = "-all"

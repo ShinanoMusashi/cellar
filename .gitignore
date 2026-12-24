@@ -19,3 +19,6 @@ backends/dxvk/*.tar.*
 
 # macOS cruft
 .DS_Store
+
+# Downloaded Wine runtimes (large, not committed)
+runtimes/

@@ -2,8 +2,12 @@ import Foundation
 
 /// Per-prefix settings persisted at <prefix>/.cellar/config.json.
 public struct PrefixConfig: Codable {
-    public var graphics: String?   // "dxvk" | "d3dmetal" | nil (= Wine builtin WineD3D)
-    public init(graphics: String? = nil) { self.graphics = graphics }
+    public var graphics: String?     // backend id (dxvk | vkd3d | mullion | d3dmetal)
+    public var runtime: WineKind?    // which Wine stack created/owns this prefix
+    public init(graphics: String? = nil, runtime: WineKind? = nil) {
+        self.graphics = graphics
+        self.runtime = runtime
+    }
 
     private static func url(for prefix: Prefix) -> URL {
         prefix.root.appendingPathComponent(".cellar/config.json")
