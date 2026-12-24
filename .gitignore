@@ -1,0 +1,18 @@
+# Swift / SwiftPM
+.build/
+.swiftpm/
+*.xcodeproj
+Package.resolved
+
+# Runtime game prefixes (fake C: drives — never commit)
+prefixes/
+
+# Fetched backend binaries (licensing: never commit)
+backends/d3dmetal/*
+!backends/d3dmetal/README.md
+!backends/d3dmetal/fetch.sh
+backends/dxvk/dist/
+backends/dxvk/*.tar.*
+
+# macOS cruft
+.DS_Store
