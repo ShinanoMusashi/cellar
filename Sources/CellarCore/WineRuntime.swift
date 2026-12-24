@@ -27,9 +27,12 @@ public struct WineRuntime {
         root.appendingPathComponent("lib/external/D3DMetal.framework")
     }
 
-    /// Graphics backends this runtime can select.
+    /// Graphics backends this runtime can select. Whisky only exposes D3DMetal:
+    /// its bundled MoltenVK (1.2) can't drive the modern DXVK, and copying an
+    /// incompatible DXVK into a bottle breaks games. The open DXVK/VKD3D/Mullion
+    /// matrix lives on the MetalSharp runtime (matched MoltenVK).
     public var backends: [String] {
-        kind == .metalsharp ? ["dxvk", "vkd3d", "mullion", "d3dmetal"] : ["dxvk", "d3dmetal"]
+        kind == .metalsharp ? ["dxvk", "vkd3d", "mullion", "d3dmetal"] : ["d3dmetal"]
     }
 
     private static func fromRoot(_ root: URL) -> WineRuntime? {
@@ -147,14 +150,38 @@ public struct WineRuntime {
     }
 
     /// Install / validate a backend selection in a prefix (side effects only).
-    /// MetalSharp has nothing to install (env-selected); Whisky copies DLLs.
+    /// MetalSharp selects via env (no files). Whisky: dxvk copies DLLs in;
+    /// d3dmetal removes them so the builtin (D3DMetal) DLLs load again — making
+    /// the switch reversible and non-destructive to the prefix.
     public func select(backend id: String, in prefix: Prefix) throws {
         guard backends.contains(id) else {
             throw CellarError("Backend '\(id)' not valid for \(kind.rawValue). "
                 + "Options: \(backends.joined(separator: " | ")).")
         }
-        if kind == .whisky, let impl = graphicsBackend(id: id) {
-            try impl.install(into: prefix)
+        guard kind == .whisky else { return }   // metalsharp: GRAPHICS_BACKEND, nothing to install
+        let fm = FileManager.default
+        switch id {
+        case "dxvk":
+            try DXVKBackend().install(into: prefix)
+        case "d3dmetal":
+            // Use THIS runtime's framework (not global discovery), else a mixed
+            // Whisky+MetalSharp setup checks the wrong path and falsely fails.
+            guard fm.fileExists(atPath: d3dMetalFramework.path) else {
+                throw CellarError("D3DMetal.framework not found in this Wine runtime "
+                    + "(\(root.lastPathComponent)/lib/external); needs a GPTK-based Wine.")
+            }
+            let win = prefix.root.appendingPathComponent("drive_c/windows")
+            for dir in ["system32", "syswow64"] {
+                for name in ["d3d11", "d3d10core", "dxgi"] {
+                    let f = win.appendingPathComponent("\(dir)/\(name).dll")
+                    if fm.fileExists(atPath: f.path),
+                       (try? String(contentsOf: f, encoding: .isoLatin1))?.contains("dxvk") == true {
+                        try? fm.removeItem(at: f)   // drop the DXVK copy → builtin loads
+                    }
+                }
+            }
+        default:
+            break
         }
     }
 }

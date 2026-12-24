@@ -103,10 +103,10 @@ struct Doctor: ParsableCommand {
 /// Resolve the runtime a prefix should use (recorded in its config; old prefixes
 /// predating the field are treated as Whisky).
 private func runtime(for cfg: PrefixConfig) throws -> WineRuntime {
-    let want = cfg.runtime ?? .whisky
-    if let r = WineRuntime.discover(kind: want) { return r }
-    if let r = WineRuntime.discover() { return r }   // any available
-    throw CleanExit.message("No Wine runtime found. See 'cellar doctor'.")
+    guard let r = resolveRuntime(for: cfg) else {
+        throw CleanExit.message("No Wine runtime found. See 'cellar doctor'.")
+    }
+    return r
 }
 
 /// Create (wineboot) a new game prefix with a chosen runtime.

@@ -145,21 +145,12 @@ public struct D3DMetalBackend: GraphicsBackend {
 
     static let dlls = ["d3d11", "d3d10core", "dxgi"]
 
-    public func isInstalled(in prefix: Prefix) -> Bool {
-        // Available whenever the Wine runtime provides the D3DMetal framework.
-        guard let wine = WineRuntime.discover() else { return false }
-        return FileManager.default.fileExists(atPath: wine.d3dMetalFramework.path)
-    }
+    public func isInstalled(in prefix: Prefix) -> Bool { true }
 
-    public func install(into prefix: Prefix) throws {
-        guard let wine = WineRuntime.discover(),
-              FileManager.default.fileExists(atPath: wine.d3dMetalFramework.path) else {
-            throw CellarError("D3DMetal.framework not found in the Wine runtime (lib/external). "
-                + "This backend needs a GPTK-based Wine.")
-        }
-        // Nothing to copy: the builtin d3d DLLs already are D3DMetal. Selecting
-        // "=b" at launch makes Wine use them even if DXVK's native files remain.
-    }
+    // Installation/validation is handled by the OWNING runtime in
+    // WineRuntime.select (which knows its own d3dMetalFramework path and removes
+    // any DXVK DLLs). This backend only contributes the "=b" overrides + env.
+    public func install(into prefix: Prefix) throws {}
 
     /// Use Wine's builtin (D3DMetal) d3d DLLs.
     public func wineDLLOverrides() -> String { Self.dlls.joined(separator: ",") + "=b" }

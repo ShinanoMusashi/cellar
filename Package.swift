@@ -16,5 +16,10 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
+        // Basic SwiftUI frontend (a Lutris-like library/launcher over CellarCore).
+        .executableTarget(
+            name: "CellarApp",
+            dependencies: ["CellarCore"]
+        ),
     ]
 )
