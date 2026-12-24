@@ -125,4 +125,36 @@ public struct WineRuntime {
         return String(data: data, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    // MARK: - Graphics backend seam (how a backend id becomes behavior)
+
+    /// Environment delta that applies the selected graphics backend at launch.
+    /// MetalSharp routes d3d DLLs via `GRAPHICS_BACKEND`; Whisky uses native
+    /// DLL overrides (the DLLs are copied in by `select`). The CLI never branches
+    /// on `kind` — it just merges whatever this returns.
+    public func launchEnv(backend: String?) -> [String: String] {
+        guard let id = backend else { return [:] }
+        switch kind {
+        case .metalsharp:
+            return ["GRAPHICS_BACKEND": id]
+        case .whisky:
+            guard let impl = graphicsBackend(id: id) else { return [:] }
+            var e = impl.env()
+            let frag = impl.wineDLLOverrides()
+            if !frag.isEmpty { e["WINEDLLOVERRIDES"] = frag + ";mscoree,mshtml=" }
+            return e
+        }
+    }
+
+    /// Install / validate a backend selection in a prefix (side effects only).
+    /// MetalSharp has nothing to install (env-selected); Whisky copies DLLs.
+    public func select(backend id: String, in prefix: Prefix) throws {
+        guard backends.contains(id) else {
+            throw CellarError("Backend '\(id)' not valid for \(kind.rawValue). "
+                + "Options: \(backends.joined(separator: " | ")).")
+        }
+        if kind == .whisky, let impl = graphicsBackend(id: id) {
+            try impl.install(into: prefix)
+        }
+    }
 }

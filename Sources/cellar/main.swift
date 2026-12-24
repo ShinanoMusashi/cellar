@@ -7,9 +7,70 @@ struct Cellar: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "cellar",
         abstract: "Proton for macOS — run Windows games on Apple Silicon by translating, not emulating.",
-        subcommands: [Doctor.self, Create.self, Run.self, Backend.self],
+        subcommands: [Doctor.self, Create.self, Run.self, Backend.self, Demo.self],
         defaultSubcommand: Doctor.self
     )
+}
+
+/// Demo the stack by running a benchmark/game in a prefix through a chosen backend.
+/// Finds a known demo exe (GravityMark) under the prefix if no exe is given.
+struct Demo: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Demo: launch a benchmark/game through a graphics backend and show where to read perf.")
+    @Option(help: "Prefix to use.") var prefix: String = "ms1"
+    @Option(help: "Backend: dxvk | vkd3d | mullion | d3dmetal.") var backend: String?
+    @Argument(help: "Optional .exe path; defaults to GravityMark in the prefix.") var exe: String?
+    @Argument(parsing: .captureForPassthrough, help: "Extra args for the exe.") var args: [String] = []
+
+    func run() throws {
+        let store = PrefixStore.makeDefault()
+        guard store.isInitialized(prefix) else {
+            throw CleanExit.message("Prefix '\(prefix)' not found. Create it first (cellar create \(prefix)).")
+        }
+        let p = store.prefix(prefix)
+        var cfg = PrefixConfig.load(for: p)
+        let wine = try runtime(for: cfg)
+
+        if let b = backend {
+            try wine.select(backend: b, in: p)
+            cfg.graphics = b
+            try cfg.save(for: p)
+        }
+
+        // Locate the demo exe (default: bundled GravityMark benchmark).
+        let target: String
+        if let e = exe { target = e }
+        else if let g = findGravityMark(in: p) { target = g }
+        else { throw CleanExit.message("No exe given and GravityMark not found in '\(prefix)'.") }
+
+        let defaultArgs = exe == nil
+            ? ["-d3d11", "-benchmark", "-width", "1280", "-height", "720", "-fullscreen", "0"]
+            : args
+        let extra = wine.launchEnv(backend: cfg.graphics)
+            .merging(["MTL_HUD_ENABLED": "1"]) { a, _ in a }
+        let workdir = URL(fileURLWithPath: target).deletingLastPathComponent()
+
+        print("▶︎ demo: \(URL(fileURLWithPath: target).lastPathComponent)")
+        print("   prefix=\(prefix)  runtime=\(wine.kind.rawValue)  backend=\(cfg.graphics ?? "default")")
+        print("   read FPS on the on-screen HUD (Metal HUD + any in-app counter); Ctrl-C to stop.")
+        if cfg.graphics == "dxvk" {
+            print("   DXVK log → \(p.root.appendingPathComponent("dxvklogs").path) (set DXVK_LOG_PATH there)")
+        }
+        let code = try wine.run([target] + defaultArgs, prefix: p, extra: extra, workingDirectory: workdir)
+        if code != 0 { throw ExitCode(code) }
+    }
+
+    private func findGravityMark(in prefix: Prefix) -> String? {
+        let candidates = [
+            "drive_c/Program Files/GravityMark/bin/GravityMark.exe",
+            "drive_c/Program Files (x86)/GravityMark/bin/GravityMark.exe",
+        ]
+        for c in candidates {
+            let u = prefix.root.appendingPathComponent(c)
+            if FileManager.default.fileExists(atPath: u.path) { return u.path }
+        }
+        return nil
+    }
 }
 
 /// Verify the whole stack is present: Rosetta, Wine runtimes, graphics.
@@ -80,7 +141,9 @@ struct Create: ParsableCommand {
 
 /// Run an executable inside a prefix (e.g. `cellar run poc cmd /c ver`).
 struct Run: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Run an .exe inside a prefix.")
+    static let configuration = CommandConfiguration(
+        abstract: "Run/launch an .exe inside a prefix (applies the prefix's graphics backend).",
+        aliases: ["launch"])
     @Argument(help: "Prefix name.") var prefix: String
     @Argument(help: "Executable, e.g. notepad or a .exe path.") var exe: String
     @Argument(parsing: .captureForPassthrough, help: "Arguments passed to the executable (dashes allowed).") var args: [String] = []
@@ -93,21 +156,8 @@ struct Run: ParsableCommand {
         let cfg = PrefixConfig.load(for: p)
         let wine = try runtime(for: cfg)
 
-        // Apply the prefix's selected graphics backend.
-        var extra: [String: String] = [:]
-        if let g = cfg.graphics {
-            switch wine.kind {
-            case .metalsharp:
-                // The MetalSharp Wine routes d3d DLLs by this env at process init.
-                extra["GRAPHICS_BACKEND"] = g
-            case .whisky:
-                if let backend = graphicsBackend(id: g) {
-                    let frag = backend.wineDLLOverrides()
-                    if !frag.isEmpty { extra["WINEDLLOVERRIDES"] = frag + ";mscoree,mshtml=" }
-                    for (k, v) in backend.env() { extra[k] = v }
-                }
-            }
-        }
+        // Apply the prefix's selected graphics backend (runtime decides how).
+        let extra = wine.launchEnv(backend: cfg.graphics)
 
         // Run the game from its own folder so relative data paths resolve.
         var workdir: URL? = nil
@@ -134,24 +184,10 @@ struct Backend: ParsableCommand {
         let p = store.prefix(prefix)
         var cfg = PrefixConfig.load(for: p)
         let wine = try runtime(for: cfg)
-        guard wine.backends.contains(backend) else {
-            throw CleanExit.message("Backend '\(backend)' not valid for \(wine.kind.rawValue). "
-                + "Options: \(wine.backends.joined(separator: " | ")).")
-        }
-        switch wine.kind {
-        case .metalsharp:
-            // No files to move — the runtime selects via GRAPHICS_BACKEND at launch.
-            print("Selecting '\(backend)' for '\(prefix)' (MetalSharp: GRAPHICS_BACKEND=\(backend)).")
-        case .whisky:
-            guard let impl = graphicsBackend(id: backend) else {
-                throw CleanExit.message("Unknown backend '\(backend)'.")
-            }
-            print("Installing '\(backend)' into '\(prefix)' …")
-            try impl.install(into: p)
-            print("  WINEDLLOVERRIDES: \(impl.wineDLLOverrides()).")
-        }
+        print("Selecting '\(backend)' for '\(prefix)' (\(wine.kind.rawValue)) …")
+        try wine.select(backend: backend, in: p)   // validates + installs if needed
         cfg.graphics = backend
         try cfg.save(for: p)
-        print("✅ '\(backend)' selected for '\(prefix)'.")
+        print("✅ '\(backend)' selected. Launch env: \(wine.launchEnv(backend: backend)).")
     }
 }

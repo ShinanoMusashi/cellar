@@ -110,3 +110,27 @@ DLL-copy backends) and `metalsharp` (wine 12 + `GRAPHICS_BACKEND`). Each prefix
 records its `runtime` in config; `cellar create --runtime`, `cellar backend`
 (dxvk|vkd3d|mullion|d3dmetal on MetalSharp), `cellar run`, and `cellar doctor`
 are all runtime-aware. The MetalSharp app lives in `./runtimes` (gitignored).
+
+## Session 4 — real game + tooling/structure
+
+**A real 64-bit game runs great.** Launched **ENDER LILIES** (UE4, 64-bit) from an
+existing Whisky bottle through `cellar run` (whisky runtime, D3DMetal / GPTK 2.0):
+in-game, **locked 60 fps (vsync), GPU 2.94 ms, frame 16.67 ms** at 1280×800 — huge
+headroom, correct rendering. Full performance picture:
+
+| workload | bits | result |
+|----------|------|--------|
+| Valley (garden scene) | 32 | ~10 fps (CPU wall) |
+| GravityMark (200k asteroids, stress) | 64 | 35–79 fps |
+| **ENDER LILIES (real UE4 game)** | **64** | **locked 60 fps, GPU 2.94 ms** |
+
+→ On this M1 Max, **64-bit real games are fully playable today**; the 32-bit/Valley
+numbers were never representative.
+
+**Structure refactor (guided by a read-only Plan agent review).** The CLI no longer
+branches on runtime kind: `WineRuntime` got a `launchEnv(backend:)` + `select(backend:in:)`
+seam, so `run`/`backend`/`demo` just call those (MetalSharp → `GRAPHICS_BACKEND`;
+Whisky → DLL overrides). Added `cellar launch` (alias of `run`) and `cellar demo`
+(+ `scripts/demo.sh`) to make the benchmark/game repro one command. Deferred (tracked):
+full `Runtime` protocol + file split, a `ProcessRunner` test seam, doctor iterating
+runtimes — see the agent's plan; kept lean for a solo PoC.

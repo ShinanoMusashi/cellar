@@ -14,8 +14,19 @@ how that stack maps onto macOS.
 > (`GRAPHICS_BACKEND=dxvk|vkd3d|mullion|d3dmetal`). The **open chain now renders
 > correctly** (DXVK 3.2.1 → MoltenVK → Metal). Key finding: on macOS 26 perf is
 > Rosetta-CPU-bound and **64-bit games run many times faster than 32-bit** (e.g.
-> GravityMark 64-bit ~35–79 fps vs 32-bit Valley ~1–10 fps). Native arm64/FEX
-> (no Rosetta) needs macOS 27. See [`docs/RESULTS.md`](docs/RESULTS.md). Next: M4.
+> GravityMark 64-bit ~35–79 fps vs 32-bit Valley ~1–10 fps). A real 64-bit UE4
+> game (ENDER LILIES) runs at a **locked 60 fps** via `cellar run`. Native
+> arm64/FEX (no Rosetta) needs macOS 27. See [`docs/RESULTS.md`](docs/RESULTS.md).
+
+## Commands
+```sh
+cellar doctor                         # check runtimes (whisky / metalsharp) + backends
+cellar create <name> [--runtime ms|whisky]
+cellar backend <name> dxvk|vkd3d|mullion|d3dmetal
+cellar run|launch <name> <exe> [args] # applies the prefix's graphics backend
+cellar demo [--prefix p] [--backend b] # run the bundled GravityMark benchmark
+./scripts/demo.sh [backend] [prefix]   # standalone demo wrapper
+```
 
 ## Docs
 - [Architecture](docs/ARCHITECTURE.md) — the layer model and the pluggable-backend design
